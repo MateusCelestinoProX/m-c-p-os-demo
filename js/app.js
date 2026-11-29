@@ -3409,7 +3409,7 @@ function initDemoExperience() {
     entered = true;
 
     if (barFill) barFill.style.width = "100%";
-    if (statusText) statusText.textContent = "Interface pronta • Carregando...";
+    if (statusText) statusText.textContent = "Interface pronta";
 
     setTimeout(() => {
       bootScreen.classList.add("fade-out");
@@ -3424,12 +3424,12 @@ function initDemoExperience() {
   requestAnimationFrame(() => {
     setTimeout(() => {
       if (barFill) barFill.style.width = "65%";
-      if (statusText) statusText.textContent = "Carregando marcadores e shaders WebGL...";
+      if (statusText) statusText.textContent = "Carregando ambiente...";
     }, 200);
 
     setTimeout(() => {
       if (barFill) barFill.style.width = "100%";
-      if (statusText) statusText.textContent = "Ambiente pronto • Iniciando interface...";
+      if (statusText) statusText.textContent = "Interface pronta";
     }, 800);
 
     setTimeout(enterDemo, 1200);

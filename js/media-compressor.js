@@ -3,7 +3,7 @@
  * Pipeline inteligente de compressão pré-upload e pós-upload:
  * 1. Mídia selecionada/gravada
  * 2. Compressão ultra-agressiva client-side (WebP 0.72 + Web Audio Resampling)
- * 3. Upload otimizado ao Supabase Storage
+ * 3. Armazenamento local otimizado
  * 4. Anexo imediato à CacheStorage local (0 consumo posterior de banda)
  */
 

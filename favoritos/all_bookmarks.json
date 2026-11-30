@@ -6,7 +6,7 @@
         { "name": "Google", "type": "url", "url": "https://www.google.com" },
         { "name": "GitHub", "type": "url", "url": "https://github.com" },
         { "name": "Vercel", "type": "url", "url": "https://vercel.com" },
-        { "name": "Supabase", "type": "url", "url": "https://supabase.com" },
+        { "name": "MDN Web Docs", "type": "url", "url": "https://developer.mozilla.org" },
         { "name": "Figma", "type": "url", "url": "https://figma.com" },
         { "name": "Linear", "type": "url", "url": "https://linear.app" },
         { "name": "Stripe", "type": "url", "url": "https://stripe.com" },

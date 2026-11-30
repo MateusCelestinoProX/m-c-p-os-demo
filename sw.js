@@ -74,7 +74,7 @@ async function createRangeResponse(response, rangeHeader) {
 }
 
 // Fetch Interceptor:
-// 1. Supabase Storage / Mídias Pesadas: CACHE-FIRST com suporte a Range 206
+// 1. Mídias e Assets: CACHE-FIRST com suporte a Range 206
 // 2. App Shell: NETWORK-FIRST com fallback offline
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -82,11 +82,10 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  // Mídias do Supabase Storage ou extensões de mídia
-  const isSupabaseStorage = url.hostname.includes('supabase.co') && url.pathname.includes('/storage/v1/object/');
+  // Mídias e extensões de mídia
   const isMediaAsset = /\.(?:webp|png|jpe?g|gif|mp4|webm|mp3|wav|ogg|svg)(?:\?.*)?$/i.test(url.pathname);
 
-  if (isSupabaseStorage || isMediaAsset) {
+  if (isMediaAsset) {
     event.respondWith(
       caches.open(MEDIA_CACHE_NAME).then(async (mediaCache) => {
         const rangeHeader = req.headers.get('range');

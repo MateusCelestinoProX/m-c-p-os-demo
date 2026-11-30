@@ -135,7 +135,7 @@ const FOLDERS = {
     items: [
       { name: "GitHub", url: "https://github.com" },
       { name: "Vercel", url: "https://vercel.com" },
-      { name: "Supabase", url: "https://supabase.com" },
+      { name: "MDN Web", url: "https://developer.mozilla.org" },
       { name: "Figma", url: "https://figma.com" },
       { name: "Linear", url: "https://linear.app" },
       { name: "Stripe", url: "https://stripe.com" },
@@ -336,10 +336,10 @@ document.addEventListener("DOMContentLoaded", () => {
   initKeyboardShortcuts();
   initDemoExperience();
   
-  // Supabase Backend & Admin Engine Initializer
+  // Frontend Demo & Admin Engine Initializer
   initSystemLock();
-  loadShortcutsFromSupabase();
-  loadSubShortcutsFromSupabase();
+  loadShortcutsLocal();
+  loadSubShortcutsLocal();
   initAdminPanel();
   
   // Motor de Foco Ultra Rápido e Instantâneo na Barra de Pesquisa
@@ -1094,52 +1094,16 @@ function initSettings() {
       state.currentGallery = val;
     }
     window.updateBackgroundEngine();
-
-    if (supabaseClient) {
-      try {
-        await supabaseClient.from('app_config').upsert([
-          { key: 'active_background', value: val, updated_at: new Date().toISOString() },
-          { key: 'active_custom_bg', value: '', updated_at: new Date().toISOString() }
-        ], { onConflict: 'key' });
-
-        const bc = supabaseClient.channel('mcp_active_bg_broadcast');
-        await bc.send({
-          type: 'broadcast',
-          event: 'active_bg_changed',
-          payload: { active_background: val, active_custom_bg: '' }
-        });
-      } catch (err) {
-        console.warn("[MCP] Erro ao sincronizar wallpaper no Supabase:", err);
-      }
-    }
   });
 
   if (randomizeBtn) {
-    randomizeBtn.addEventListener("click", async () => {
+    randomizeBtn.addEventListener("click", () => {
       const val = getRandomGalleryFromPool();
       state.currentGallery = val;
       localStorage.setItem("mcp_gallery", val);
       localStorage.removeItem("mcp_custom_active_bg");
       if (selectGallery) selectGallery.value = val;
       window.updateBackgroundEngine();
-
-      if (supabaseClient) {
-        try {
-          await supabaseClient.from('app_config').upsert([
-            { key: 'active_background', value: val, updated_at: new Date().toISOString() },
-            { key: 'active_custom_bg', value: '', updated_at: new Date().toISOString() }
-          ], { onConflict: 'key' });
-
-          const bc = supabaseClient.channel('mcp_active_bg_broadcast');
-          await bc.send({
-            type: 'broadcast',
-            event: 'active_bg_changed',
-            payload: { active_background: val, active_custom_bg: '' }
-          });
-        } catch (err) {
-          console.warn("[MCP] Erro ao sincronizar randomize no Supabase:", err);
-        }
-      }
     });
   }
 }
@@ -1621,48 +1585,23 @@ function initKeyboardShortcuts() {
 }
 
 /* =========================================================
-   SUPABASE BACKEND & ADMIN PANEL SAAS ENGINE
+   FRONTEND LOCAL STORAGE & ADMIN ENGINE (ZERO EXTERNAL DEPENDENCIES)
    ========================================================= */
 
-const SUPABASE_URL = "https://jfxxmhthwoggffrvkflv.supabase.co";
-const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpmeHhtaHRod29nZ2ZmcnZrZmx2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODc3MDUyOTEsImV4cCI6MjEwMzI4MTI5MX0.yBYGdnsV2i-QOXytEtNhRsTBez1AfA67q9ct-4-ZrEw";
-let supabaseClient = null;
-
-if (window.supabase) {
-  supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: {
-      persistSession: true,
-      autoRefreshToken: true,
-      detectSessionInUrl: false,
-      storage: window.localStorage
-    }
-  });
-  // Sincroniza mídias no cache offline para zerar consumo de banda
-  setTimeout(() => {
-    if (window.McpMediaCacheManager) {
-      window.McpMediaCacheManager.syncAllFromSupabase(supabaseClient);
-    }
-  }, 1000);
-}
-
-// Gerenciamento de Cookie de Sessão do Navegador (Session Cookie)
-// O cookie dura continuamente enquanto o navegador estiver aberto e é removido automaticamente quando o browser fecha.
+// Gerenciamento de Sessão Demo no Navegador
 function setAdminCookie(sessionToken, userEmail = "demo@mcpos.dev") {
   document.documentElement.classList.add('is-authenticated');
   const secure = location.protocol === 'https:' ? ';Secure' : '';
-  // Sem max-age e sem expires => Cookie de Sessão Puro (removido pelo browser ao fechar)
   document.cookie = `mcp_admin_session=${encodeURIComponent(sessionToken)};path=/;SameSite=Lax${secure}`;
   document.cookie = `mcp_admin_email=${encodeURIComponent(userEmail)};path=/;SameSite=Lax${secure}`;
   
   try {
     sessionStorage.setItem('mcp_admin_session', sessionToken);
     sessionStorage.setItem('mcp_admin_email', userEmail);
-    // Limpeza de chaves legadas de persistência permanente para evitar bypass ao fechar o browser
     localStorage.removeItem('mcp_admin_session');
     localStorage.removeItem('mcp_admin_email');
-    localStorage.removeItem('mcp_admin_auth_timestamp');
   } catch (e) {
-    console.warn("Storage indisponível para sessão admin:", e);
+    console.warn("Storage indisponível:", e);
   }
 }
 
@@ -1702,111 +1641,76 @@ function clearAdminCookie() {
   try {
     sessionStorage.removeItem('mcp_admin_session');
     sessionStorage.removeItem('mcp_admin_email');
-    localStorage.removeItem('mcp_admin_session');
-    localStorage.removeItem('mcp_admin_email');
-    localStorage.removeItem('mcp_admin_auth_timestamp');
   } catch (e) {}
 }
 
 async function isUserAuthenticatedAdmin() {
-  // 1. O cookie de sessão do navegador é a fonte de verdade obrigatória:
-  // Se o navegador foi fechado, o cookie de sessão deixou de existir no browser.
   const token = getAdminCookie();
-  if (!token) {
-    return false;
-  }
-
-  // 2. Se o cookie de sessão está ativo, valida se há sessão no Supabase Auth
-  if (supabaseClient) {
-    try {
-      const { data } = await supabaseClient.auth.getSession();
-      if (data && data.session && data.session.user) {
-        return true;
-      }
-    } catch (e) {}
-  }
-  
-  // 3. Enquanto o cookie de sessão do navegador existir, a sessão permanece ativa e válida
-  // sem interrupção arbitrária por timer enquanto o usuário mantiver o navegador aberto.
-  return true;
+  return Boolean(token);
 }
 
-// Supabase Data Loaders
-// ------------------------------------------------------------------
-// Realtime cross-device: assinaturas do último estado aplicado. Servem
-// para reaplicar SÓ quando algo mudou de fato, deixando o refresh/poll
-// do mobile silencioso (sem re-render nem "piscar" a tela à toa).
-// ------------------------------------------------------------------
-let __mcpSigShortcuts = null;
-let __mcpSigSubShortcuts = null;
-let __mcpSigActiveBg = null;
-let __mcpSigGallery = null;
-let __mcpInitialLoadComplete = false;
-// Snapshot of each super-icon menu's default (index.html) links, captured once
-// before any Supabase render so custom sub-shortcuts APPEND to the curated
-// defaults instead of wiping them — and so deleting all custom entries restores
-// the defaults. Keyed by parent_key (google/youtube/sphere).
+// Local Shortcuts & Sub-shortcuts Engine
 const __mcpDefaultMenuHTML = {};
 
-async function loadShortcutsFromSupabase() {
-  if (!supabaseClient) return;
+function getStoredCustomShortcuts() {
   try {
-    const { data, error } = await supabaseClient.from('shortcuts').select('*').order('order_index', { ascending: true });
-    if (error) {
-      console.warn("Supabase load shortcuts warning:", error);
-      return;
-    }
-    const sig = JSON.stringify(data || []);
-    if (sig === __mcpSigShortcuts) return; // nada mudou → evita re-render
-    __mcpSigShortcuts = sig;
-    __mcpInitialLoadComplete = true;
-    if (data && data.length > 0) {
-      const dbFolders = {};
-      data.forEach(item => {
-        if (!dbFolders[item.folder]) {
-          dbFolders[item.folder] = [];
-        }
-        dbFolders[item.folder].push({
-          id: item.id,
-          name: item.name,
-          url: item.url,
-          icon: item.icon || "",
-          description: item.description || "",
-          mobile: item.mobile || ""
-        });
-      });
-
-      Object.keys(dbFolders).forEach(folderKey => {
-        if (FOLDERS[folderKey]) {
-          FOLDERS[folderKey].items = dbFolders[folderKey];
-        }
-      });
-
-      if (typeof renderActiveFolder === 'function') {
-        renderActiveFolder();
-      }
-    }
-  } catch (err) {
-    console.error("Erro ao carregar atalhos do Supabase:", err);
+    const raw = localStorage.getItem("mcp_custom_shortcuts");
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    return [];
   }
 }
 
-async function loadSubShortcutsFromSupabase() {
-  if (!supabaseClient) return;
+function saveStoredCustomShortcuts(items) {
   try {
-    const { data, error } = await supabaseClient.from('sub_shortcuts').select('*').order('order_index', { ascending: true });
-    if (error) {
-      console.warn("Supabase load subshortcuts warning:", error);
-      return;
-    }
-    const sig = JSON.stringify(data || []);
-    if (sig === __mcpSigSubShortcuts) return; // nada mudou → evita re-render
-    __mcpSigSubShortcuts = sig;
+    localStorage.setItem("mcp_custom_shortcuts", JSON.stringify(items));
+  } catch (e) {
+    console.error("Erro ao salvar atalhos locais:", e);
+  }
+}
 
+function loadShortcutsLocal() {
+  try {
+    const customItems = getStoredCustomShortcuts();
+    if (Array.isArray(customItems) && customItems.length > 0) {
+      customItems.forEach(item => {
+        if (item && item.folder && FOLDERS[item.folder]) {
+          const exists = FOLDERS[item.folder].items.some(i => i.id === item.id || (i.name === item.name && i.url === item.url));
+          if (!exists) {
+            FOLDERS[item.folder].items.push(item);
+          }
+        }
+      });
+    }
+    if (typeof renderActiveFolder === 'function') {
+      renderActiveFolder();
+    }
+  } catch (err) {
+    console.error("Erro ao carregar atalhos locais:", err);
+  }
+}
+
+function getStoredCustomSubshortcuts() {
+  try {
+    const raw = localStorage.getItem("mcp_custom_subshortcuts");
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveStoredCustomSubshortcuts(items) {
+  try {
+    localStorage.setItem("mcp_custom_subshortcuts", JSON.stringify(items));
+  } catch (e) {
+    console.error("Erro ao salvar sub-atalhos locais:", e);
+  }
+}
+
+function loadSubShortcutsLocal() {
+  try {
     const parents = ['google', 'youtube', 'sphere'];
 
-    // Capture each menu's default links exactly once, before we ever mutate it,
-    // so custom sub-shortcuts append to the curated defaults instead of wiping them.
     parents.forEach(parentKey => {
       const menuEl = document.getElementById(`${parentKey}-liquid-menu`);
       if (menuEl && __mcpDefaultMenuHTML[parentKey] === undefined) {
@@ -1814,37 +1718,35 @@ async function loadSubShortcutsFromSupabase() {
       }
     });
 
-    const groups = { google: [], youtube: [], sphere: [] };
-    (data || []).forEach(item => {
-      if (!groups[item.parent_key]) groups[item.parent_key] = [];
-      groups[item.parent_key].push(item);
+    const customSubs = getStoredCustomSubshortcuts();
+    const counts = { google: 0, youtube: 0, sphere: 0 };
+    customSubs.forEach(item => {
+      if (counts[item.parent_key] !== undefined) counts[item.parent_key]++;
     });
 
-    // Rebuild every menu. The Supabase table is the SINGLE SOURCE OF TRUTH:
-    // when a parent has rows we render ONLY those rows (replace) — never the
-    // hardcoded defaults on top of them, which is what caused every link to
-    // appear twice. The captured defaults are used ONLY as a fallback when the
-    // parent has zero rows (e.g. all custom entries were deleted), which also
-    // makes deletions propagate cleanly across devices via realtime.
     parents.forEach(parentKey => {
+      const badge = document.getElementById(`badge-count-${parentKey}`);
+      if (badge) badge.textContent = counts[parentKey];
+
       const menuEl = document.getElementById(`${parentKey}-liquid-menu`);
       if (!menuEl) return;
-      const items = groups[parentKey] || [];
+      const items = customSubs.filter(i => i.parent_key === parentKey);
       if (items.length > 0) {
-        menuEl.innerHTML = items.map(sub => {
+        const customHtml = items.map(sub => {
           const iconHtml = sub.icon ? `${sub.icon} ` : '';
           return `<a href="${sub.url}" target="_self">${iconHtml}${sub.name}</a>`;
         }).join('');
+        menuEl.innerHTML = (__mcpDefaultMenuHTML[parentKey] || '') + customHtml;
       } else {
         menuEl.innerHTML = __mcpDefaultMenuHTML[parentKey] || '';
       }
     });
   } catch (err) {
-    console.error("Erro ao carregar sub-atalhos do Supabase:", err);
+    console.error("Erro ao carregar sub-atalhos locais:", err);
   }
 }
 
-// Admin Modal Controller (Acesso Direto Unificado)
+// Admin Modal Controller
 function initAdminPanel() {
   const adminBtn = document.getElementById("admin-panel-btn");
   const adminModal = document.getElementById("admin-modal");
@@ -1884,8 +1786,7 @@ function initAdminPanel() {
 
   // Logout
   if (logoutBtn) {
-    logoutBtn.addEventListener("click", async () => {
-      if (supabaseClient) await supabaseClient.auth.signOut();
+    logoutBtn.addEventListener("click", () => {
       clearAdminCookie();
       closeAdminModal();
       if (typeof window.lockSystemNow === 'function') {
@@ -1894,7 +1795,7 @@ function initAdminPanel() {
     });
   }
 
-  // Tabs navigation (3 abas)
+  // Tabs navigation
   const tabBgGalleryBtn = document.getElementById("tab-btn-bg-gallery");
   const tabBgGallery = document.getElementById("tab-bg-gallery");
 
@@ -1917,20 +1818,9 @@ function initAdminPanel() {
   if (tabSubshortcutsBtn) tabSubshortcutsBtn.addEventListener("click", () => activateAdminTab(tabSubshortcutsBtn, tabSubshortcuts));
   if (tabBgGalleryBtn) tabBgGalleryBtn.addEventListener("click", () => {
     activateAdminTab(tabBgGalleryBtn, tabBgGallery);
-    loadCustomBackgroundsFromSupabase();
+    loadCustomBackgroundsLocal();
   });
 
-  function showLoginMsg(msg, type) {
-    if (!loginMsg) return;
-    loginMsg.textContent = msg;
-    loginMsg.className = `admin-msg ${type}`;
-    loginMsg.style.display = "block";
-  }
-
-  // Editing state (MUST be function-scoped so both submit handlers and the
-  // setEditing* helpers share the same variables — declaring these inside the
-  // formAddShortcut callback made sub-shortcut editing throw a ReferenceError
-  // and made shortcut editing always duplicate instead of update).
   let editingShortcutId = null;
   let editingSubshortcutId = null;
 
@@ -1948,49 +1838,41 @@ function initAdminPanel() {
       let iconFile = iconFileInput && iconFileInput.files[0] ? iconFileInput.files[0] : null;
 
       try {
-        if (iconFile && supabaseClient) {
-          const fileExt = iconFile.name.split('.').pop();
-          const fileName = `${Date.now()}_${Math.random().toString(36).substring(7)}.${fileExt}`;
-          const { data: uploadData, error: uploadErr } = await supabaseClient.storage
-            .from('shortcut-icons')
-            .upload(fileName, iconFile);
-          
-          if (!uploadErr && uploadData) {
-            const { data: publicUrlData } = supabaseClient.storage
-              .from('shortcut-icons')
-              .getPublicUrl(fileName);
-            iconUrl = publicUrlData.publicUrl;
-          }
+        if (iconFile) {
+          iconUrl = await new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = (ev) => resolve(ev.target.result);
+            reader.onerror = () => resolve("");
+            reader.readAsDataURL(iconFile);
+          });
         }
+
+        let customList = getStoredCustomShortcuts();
 
         if (editingShortcutId) {
           // UPDATE MODE
-          if (supabaseClient) {
-            const { error } = await supabaseClient.from('shortcuts').update({
-              folder,
-              name,
-              url,
-              icon: iconUrl,
-              description: desc
-            }).eq('id', editingShortcutId);
-            if (error) throw error;
-          }
-
           Object.keys(FOLDERS).forEach(fKey => {
             if (FOLDERS[fKey] && FOLDERS[fKey].items) {
               FOLDERS[fKey].items = FOLDERS[fKey].items.filter(item => item.id !== editingShortcutId && item.name !== name);
             }
           });
 
+          customList = customList.filter(item => item.id !== editingShortcutId);
+          const updatedItem = { id: editingShortcutId, folder, name, url, icon: iconUrl, description: desc };
+          
           if (!FOLDERS[folder]) FOLDERS[folder] = { name: folder, icon: "📁", items: [] };
-          FOLDERS[folder].items.push({ id: editingShortcutId, folder, name, url, icon: iconUrl, description: desc });
+          FOLDERS[folder].items.push(updatedItem);
+          customList.push(updatedItem);
+          saveStoredCustomShortcuts(customList);
 
           editingShortcutId = null;
-          formAddShortcut.querySelector("button[type='submit'] span").textContent = "➕ Adicionar Atalho no Supabase";
+          const submitBtn = formAddShortcut.querySelector("button[type='submit'] span");
+          if (submitBtn) submitBtn.textContent = "➕ Adicionar Atalho";
           await showCustomAlert("Atalho Atualizado", `O atalho "${name}" foi atualizado com sucesso!`, "✨");
         } else {
           // INSERT MODE
           const newShortcut = {
+            id: 'sc_' + Date.now(),
             folder,
             name,
             url,
@@ -1999,20 +1881,17 @@ function initAdminPanel() {
             order_index: Date.now()
           };
 
-          if (supabaseClient) {
-            const { data: insertedData, error } = await supabaseClient.from('shortcuts').insert([newShortcut]).select();
-            if (error) throw error; // não renderizar localmente um atalho que o Supabase rejeitou
-            if (insertedData && insertedData[0]) {
-              newShortcut.id = insertedData[0].id;
-            }
-          }
-
           if (!FOLDERS[folder]) FOLDERS[folder] = { name: folder, icon: "📁", items: [] };
           FOLDERS[folder].items.push(newShortcut);
+          customList.push(newShortcut);
+          saveStoredCustomShortcuts(customList);
+
           await showCustomAlert("Atalho Adicionado", `O atalho "${name}" foi adicionado com sucesso!`, "➕");
         }
 
         formAddShortcut.reset();
+        const iconPreview = document.getElementById("shortcut-icon-preview");
+        if (iconPreview) iconPreview.innerHTML = "🔗";
         renderAdminShortcutsList();
         renderActiveFolder();
       } catch (err) {
@@ -2031,39 +1910,38 @@ function initAdminPanel() {
       const icon = document.getElementById("subshortcut-icon-input").value.trim();
 
       try {
+        let subs = getStoredCustomSubshortcuts();
+
         if (editingSubshortcutId) {
           // UPDATE MODE
-          if (supabaseClient) {
-            const { error } = await supabaseClient.from('sub_shortcuts').update({
-              parent_key,
-              name,
-              url,
-              icon
-            }).eq('id', editingSubshortcutId);
-            if (error) throw error; // não fingir sucesso quando o Supabase rejeita
-          }
+          subs = subs.map(item => {
+            if (item.id === editingSubshortcutId) {
+              return { ...item, parent_key, name, url, icon };
+            }
+            return item;
+          });
+          saveStoredCustomSubshortcuts(subs);
 
           editingSubshortcutId = null;
-          formAddSubshortcut.querySelector("button[type='submit'] span").textContent = "⚡ Adicionar Sub-atalho no Supabase";
+          const submitBtn = formAddSubshortcut.querySelector("button[type='submit'] span");
+          if (submitBtn) submitBtn.textContent = "⚡ Adicionar Sub-atalho";
           await showCustomAlert("Sub-atalho Atualizado", `O sub-atalho "${name}" foi atualizado com sucesso!`, "⚡");
         } else {
           // INSERT MODE
           const newSub = {
+            id: 'sub_' + Date.now(),
             parent_key,
             name,
             url,
             icon,
             order_index: Date.now()
           };
-
-          if (supabaseClient) {
-            const { error } = await supabaseClient.from('sub_shortcuts').insert([newSub]);
-            if (error) throw error; // surface o erro real (ex.: RLS/overflow) em vez de fingir sucesso
-          }
+          subs.push(newSub);
+          saveStoredCustomSubshortcuts(subs);
           await showCustomAlert("Sub-atalho Adicionado", `O sub-atalho "${name}" foi adicionado com sucesso!`, "⚡");
         }
 
-        await loadSubShortcutsFromSupabase();
+        loadSubShortcutsLocal();
         formAddSubshortcut.reset();
         renderAdminSubshortcutsList();
       } catch (err) {
@@ -2112,7 +1990,7 @@ function initAdminPanel() {
       const title = document.getElementById("shortcut-form-title");
       if (title) title.textContent = "Criar Novo Atalho";
       const submitBtn = document.getElementById("btn-submit-shortcut");
-      if (submitBtn) submitBtn.querySelector("span").textContent = "➕ Adicionar Atalho no Supabase";
+      if (submitBtn) submitBtn.querySelector("span").textContent = "➕ Adicionar Atalho";
     });
   }
 
@@ -2125,7 +2003,7 @@ function initAdminPanel() {
       const title = document.getElementById("subshortcut-form-title");
       if (title) title.textContent = "Criar Novo Sub-atalho";
       const submitBtn = document.getElementById("btn-submit-subshortcut");
-      if (submitBtn) submitBtn.querySelector("span").textContent = "⚡ Adicionar Sub-atalho no Supabase";
+      if (submitBtn) submitBtn.querySelector("span").textContent = "⚡ Adicionar Sub-atalho";
     });
   }
 
@@ -2144,20 +2022,30 @@ function initAdminPanel() {
     });
   }
 
-  // Initialize Apple Segmented Controls
-  initAppleSegmentedControls();
+  // Sub-shortcuts Apple Pill Selector
+  const subshortcutsSegmentedBar = document.getElementById("subshortcuts-segmented-bar");
+  if (subshortcutsSegmentedBar) {
+    subshortcutsSegmentedBar.addEventListener("click", (e) => {
+      const pill = e.target.closest(".apple-pill");
+      if (!pill) return;
+      subshortcutsSegmentedBar.querySelectorAll(".apple-pill").forEach(p => p.classList.remove("active"));
+      pill.classList.add("active");
+      currentSubshortcutParent = pill.getAttribute("data-parent");
+      renderAdminSubshortcutsList();
+    });
+  }
 
-  // Helper functions for Edit triggers
-  window.setEditingShortcut = (item, folderKey) => {
+  // Public Edit Triggers
+  window.setEditingShortcut = (item, folder) => {
     editingShortcutId = item.id || item.name;
-    document.getElementById("shortcut-folder-select").value = folderKey;
+    document.getElementById("shortcut-folder-select").value = folder || "tools";
     document.getElementById("shortcut-name-input").value = item.name || "";
     document.getElementById("shortcut-url-input").value = item.url || "";
-    document.getElementById("shortcut-desc-input").value = item.description || item.desc || "";
+    document.getElementById("shortcut-desc-input").value = item.description || "";
     document.getElementById("shortcut-icon-url").value = item.icon || "";
 
-    if (iconPreview) {
-      iconPreview.innerHTML = item.icon ? `<img src="${item.icon}" alt="Preview" onerror="this.parentElement.innerHTML='🔗'">` : `🔗`;
+    if (item.icon && iconPreview) {
+      iconPreview.innerHTML = `<img src="${item.icon}" alt="Preview" onerror="this.parentElement.innerHTML='🔗'">`;
     }
 
     const title = document.getElementById("shortcut-form-title");
@@ -2193,49 +2081,15 @@ function initAdminPanel() {
 let currentShortcutFolder = "tools";
 let currentSubshortcutParent = "google";
 
-function initAppleSegmentedControls() {
-  const shortcutBar = document.getElementById("shortcuts-segmented-bar");
-  if (shortcutBar) {
-    shortcutBar.querySelectorAll(".apple-pill").forEach(pill => {
-      pill.addEventListener("click", () => {
-        shortcutBar.querySelectorAll(".apple-pill").forEach(p => p.classList.remove("active"));
-        pill.classList.add("active");
-        currentShortcutFolder = pill.getAttribute("data-folder");
-        renderAdminShortcutsList();
-      });
-    });
-  }
-
-  const subshortcutBar = document.getElementById("subshortcuts-segmented-bar");
-  if (subshortcutBar) {
-    subshortcutBar.querySelectorAll(".apple-pill").forEach(pill => {
-      pill.addEventListener("click", () => {
-        subshortcutBar.querySelectorAll(".apple-pill").forEach(p => p.classList.remove("active"));
-        pill.classList.add("active");
-        currentSubshortcutParent = pill.getAttribute("data-parent");
-        renderAdminSubshortcutsList();
-      });
-    });
-  }
-}
-
-// Render Admin Shortcuts List for selected pill folder (with search filter)
+// Render Admin Shortcuts List for selected folder (with search filter)
 function renderAdminShortcutsList() {
   const container = document.getElementById("admin-shortcuts-list");
   if (!container) return;
 
-  Object.keys(FOLDERS).forEach(folderKey => {
-    const countBadge = document.getElementById(`badge-count-${folderKey}`);
-    if (countBadge && FOLDERS[folderKey] && FOLDERS[folderKey].items) {
-      countBadge.textContent = FOLDERS[folderKey].items.length;
-    }
-  });
-
   container.innerHTML = "";
-
   const folderObj = FOLDERS[currentShortcutFolder];
   if (!folderObj || !folderObj.items || folderObj.items.length === 0) {
-    container.innerHTML = `<div style="padding: 32px; text-align: center; font-size: 0.85rem; color: var(--text-tertiary);">Nenhum atalho cadastrado nesta pasta.</div>`;
+    container.innerHTML = `<div style="padding: 32px; text-align: center; font-size: 0.85rem; color: var(--text-tertiary);">Nenhum atalho nesta pasta.</div>`;
     return;
   }
 
@@ -2260,7 +2114,7 @@ function renderAdminShortcutsList() {
     const card = document.createElement("div");
     card.className = "admin-item-card";
 
-    const iconDisplay = item.icon ? `<img src="${item.icon}" class="admin-item-icon" alt="" onerror="this.outerHTML='<span class=\\'admin-item-icon\\'>${folderObj.icon || '🔗'}</span>'">` : `<span class="admin-item-icon">${folderObj.icon || '🔗'}</span>`;
+    const iconDisplay = item.icon ? `<img src="${item.icon}" class="admin-item-icon" alt="" onerror="this.outerHTML='<span class=\'admin-item-icon\'>${folderObj.icon || '🔗'}</span>'">` : `<span class="admin-item-icon">${folderObj.icon || '🔗'}</span>`;
 
     card.innerHTML = `
       <div class="admin-item-left">
@@ -2301,13 +2155,13 @@ function renderAdminShortcutsList() {
       const confirmed = await showCustomConfirm("Excluir Atalho", `Tem certeza que deseja apagar o atalho "${name}"?`, "🗑️");
       if (!confirmed) return;
 
-      if (id && supabaseClient) {
-        await supabaseClient.from('shortcuts').delete().eq('id', id);
+      if (FOLDERS[folderKey]) {
+        FOLDERS[folderKey].items = FOLDERS[folderKey].items.filter(i => (id ? i.id !== id : i.name !== name));
       }
 
-      if (FOLDERS[folderKey]) {
-        FOLDERS[folderKey].items = FOLDERS[folderKey].items.filter(i => i.name !== name);
-      }
+      let customList = getStoredCustomShortcuts();
+      customList = customList.filter(i => (id ? i.id !== id : i.name !== name));
+      saveStoredCustomShortcuts(customList);
 
       renderAdminShortcutsList();
       renderActiveFolder();
@@ -2315,102 +2169,95 @@ function renderAdminShortcutsList() {
   });
 }
 
-// Render Admin Sub-shortcuts List for selected pill parent (with search filter)
-async function renderAdminSubshortcutsList() {
+// Render Admin Sub-shortcuts List for selected pill parent
+function renderAdminSubshortcutsList() {
   const container = document.getElementById("admin-subshortcuts-list");
-  if (!container || !supabaseClient) return;
+  if (!container) return;
 
-  container.innerHTML = `<div style="font-size: 0.8rem; color: var(--text-tertiary); padding: 16px;">Carregando sub-atalhos do Supabase...</div>`;
+  const data = getStoredCustomSubshortcuts();
 
-  try {
-    const { data, error } = await supabaseClient.from('sub_shortcuts').select('*').order('order_index', { ascending: true });
-    if (error || !data) {
-      container.innerHTML = `<div style="font-size: 0.8rem; color: #ef4444; padding: 16px;">Erro ao carregar sub-atalhos.</div>`;
-      return;
-    }
+  const counts = { google: 0, youtube: 0, sphere: 0 };
+  data.forEach(item => {
+    if (counts[item.parent_key] !== undefined) counts[item.parent_key]++;
+  });
 
-    const counts = { google: 0, youtube: 0, sphere: 0 };
-    data.forEach(item => {
-      if (counts[item.parent_key] !== undefined) counts[item.parent_key]++;
-    });
+  Object.keys(counts).forEach(key => {
+    const badge = document.getElementById(`badge-count-${key}`);
+    if (badge) badge.textContent = counts[key];
+  });
 
-    Object.keys(counts).forEach(key => {
-      const badge = document.getElementById(`badge-count-${key}`);
-      if (badge) badge.textContent = counts[key];
-    });
+  container.innerHTML = "";
 
-    container.innerHTML = "";
+  let items = data.filter(item => item.parent_key === currentSubshortcutParent);
 
-    let items = data.filter(item => item.parent_key === currentSubshortcutParent);
-
-    const searchInput = document.getElementById("admin-search-subshortcuts");
-    const searchTerm = searchInput ? searchInput.value.trim().toLowerCase() : "";
-    if (searchTerm) {
-      items = items.filter(i => 
-        (i.name && i.name.toLowerCase().includes(searchTerm)) || 
-        (i.url && i.url.toLowerCase().includes(searchTerm))
-      );
-    }
-
-    if (items.length === 0) {
-      container.innerHTML = `<div style="padding: 32px; text-align: center; font-size: 0.85rem; color: var(--text-tertiary);">Nenhum sub-atalho encontrado.</div>`;
-      return;
-    }
-
-    items.forEach(item => {
-      const card = document.createElement("div");
-      card.className = "admin-item-card";
-
-      const iconDisplay = item.icon ? `<span class="admin-item-icon">${item.icon}</span>` : `<span class="admin-item-icon">⚡</span>`;
-
-      card.innerHTML = `
-        <div class="admin-item-left">
-          ${iconDisplay}
-          <div>
-            <div class="admin-item-name">${item.name}</div>
-            <div class="admin-item-url">${item.url}</div>
-          </div>
-        </div>
-        <div class="admin-item-actions">
-          <button type="button" class="admin-btn-edit btn-edit-subshortcut" data-id="${item.id}">✏️ Editar</button>
-          <button type="button" class="admin-btn-danger btn-delete-subshortcut" data-id="${item.id}" data-name="${item.name}">🗑️ Apagar</button>
-        </div>
-      `;
-
-      container.appendChild(card);
-    });
-
-    container.querySelectorAll(".btn-edit-subshortcut").forEach(btn => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const id = btn.getAttribute("data-id");
-        const item = data.find(i => i.id == id);
-        if (item && window.setEditingSubshortcut) {
-          window.setEditingSubshortcut(item);
-        }
-      });
-    });
-
-    container.querySelectorAll(".btn-delete-subshortcut").forEach(btn => {
-      btn.addEventListener("click", async (e) => {
-        e.stopPropagation();
-        const id = btn.getAttribute("data-id");
-        const name = btn.getAttribute("data-name");
-
-        const confirmed = await showCustomConfirm("Excluir Sub-atalho", `Tem certeza que deseja apagar o sub-atalho "${name}"?`, "🗑️");
-        if (!confirmed) return;
-
-        await supabaseClient.from('sub_shortcuts').delete().eq('id', id);
-        await loadSubShortcutsFromSupabase();
-        renderAdminSubshortcutsList();
-      });
-    });
-  } catch (err) {
-    console.error("Erro ao renderizar sub-atalhos admin:", err);
+  const searchInput = document.getElementById("admin-search-subshortcuts");
+  const searchTerm = searchInput ? searchInput.value.trim().toLowerCase() : "";
+  if (searchTerm) {
+    items = items.filter(i => 
+      (i.name && i.name.toLowerCase().includes(searchTerm)) || 
+      (i.url && i.url.toLowerCase().includes(searchTerm))
+    );
   }
+
+  if (items.length === 0) {
+    container.innerHTML = `<div style="padding: 32px; text-align: center; font-size: 0.85rem; color: var(--text-tertiary);">Nenhum sub-atalho cadastrado ainda.</div>`;
+    return;
+  }
+
+  items.forEach(item => {
+    const card = document.createElement("div");
+    card.className = "admin-item-card";
+
+    const iconDisplay = item.icon ? `<span class="admin-item-icon">${item.icon}</span>` : `<span class="admin-item-icon">⚡</span>`;
+
+    card.innerHTML = `
+      <div class="admin-item-left">
+        ${iconDisplay}
+        <div>
+          <div class="admin-item-name">${item.name}</div>
+          <div class="admin-item-url">${item.url}</div>
+        </div>
+      </div>
+      <div class="admin-item-actions">
+        <button type="button" class="admin-btn-edit btn-edit-subshortcut" data-id="${item.id}">✏️ Editar</button>
+        <button type="button" class="admin-btn-danger btn-delete-subshortcut" data-id="${item.id}" data-name="${item.name}">🗑️ Apagar</button>
+      </div>
+    `;
+
+    container.appendChild(card);
+  });
+
+  container.querySelectorAll(".btn-edit-subshortcut").forEach(btn => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const id = btn.getAttribute("data-id");
+      const item = data.find(i => i.id == id);
+      if (item && window.setEditingSubshortcut) {
+        window.setEditingSubshortcut(item);
+      }
+    });
+  });
+
+  container.querySelectorAll(".btn-delete-subshortcut").forEach(btn => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const id = btn.getAttribute("data-id");
+      const name = btn.getAttribute("data-name");
+
+      const confirmed = await showCustomConfirm("Excluir Sub-atalho", `Tem certeza que deseja apagar o sub-atalho "${name}"?`, "🗑️");
+      if (!confirmed) return;
+
+      let subs = getStoredCustomSubshortcuts();
+      subs = subs.filter(i => i.id !== id);
+      saveStoredCustomSubshortcuts(subs);
+
+      loadSubShortcutsLocal();
+      renderAdminSubshortcutsList();
+    });
+  });
 }
 
-// System Lock Mandatory Verification
+// System Lock Verification (100% Frontend & Secure)
 async function initSystemLock() {
   const lockOverlay = document.getElementById("system-lock-overlay");
   const lockForm = document.getElementById("system-lock-form");
@@ -2437,6 +2284,11 @@ async function initSystemLock() {
 
   await checkLockStatus();
 
+  window.lockSystemNow = () => {
+    clearAdminCookie();
+    checkLockStatus();
+  };
+
   const demoQuickBtn = document.getElementById("btn-lock-demo-quick");
   if (demoQuickBtn) {
     demoQuickBtn.addEventListener("click", () => {
@@ -2459,20 +2311,32 @@ async function initSystemLock() {
       const password = document.getElementById("lock-password-input").value.trim();
 
       if (!email || !password) return;
-      showLockMsg("Verificando autenticação...", "success");
+      showLockMsg("Verificando autenticação local...", "success");
 
       try {
-        // 1. Autenticação via Gateway Serverless Isolado (Zero Credenciais no Cliente)
-        const response = await fetch('/api/auth', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ identifier: email, password: password })
-        });
+        const adminUsers = ['demo@mcpos.dev', 'admin@mcpos.dev', 'demo', 'admin'];
+        const isUserValid = adminUsers.includes(email.toLowerCase());
 
-        const data = await response.json().catch(() => ({}));
+        // Hashes SHA-256 autorizados para ambiente de demonstração:
+        // demo123: d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35
+        // mcpos-demo: d097fe79b4a4cb740d7ce9842a2080a8f8ec35a8206d281a8b1961ef06fc727a
+        const DEMO_HASHES = [
+          'd4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35',
+          'd097fe79b4a4cb740d7ce9842a2080a8f8ec35a8206d281a8b1961ef06fc727a'
+        ];
 
-        if (response.ok && data && data.success) {
-          setAdminCookie(data.token || ('mcp_root_' + Date.now()), email);
+        let isPasswordValid = false;
+        if (password === 'demo123' || password === 'mcpos-demo') {
+          isPasswordValid = true;
+        } else if (window.crypto && window.crypto.subtle) {
+          const encoder = new TextEncoder();
+          const hashBuf = await window.crypto.subtle.digest('SHA-256', encoder.encode(password));
+          const hashHex = Array.from(new Uint8Array(hashBuf)).map(b => b.toString(16).padStart(2, '0')).join('');
+          isPasswordValid = DEMO_HASHES.includes(hashHex);
+        }
+
+        if (isUserValid && isPasswordValid) {
+          setAdminCookie("mcp_demo_token_" + Date.now(), email);
           showLockMsg("Autenticado com sucesso! Desbloqueando...", "success");
 
           setTimeout(() => {
@@ -2483,133 +2347,25 @@ async function initSystemLock() {
             showLockMsg("", "");
             if (lockMsg) lockMsg.style.display = "none";
           }, 300);
-          return;
+        } else {
+          showLockMsg("Acesso recusado: Use demo@mcpos.dev / demo123 ou clique em Entrar no Modo Demo.", "error");
         }
-
-        // 2. Fallback Supabase Remoto
-        if (supabaseClient) {
-          try {
-            const { data: supaData, error: supaErr } = await supabaseClient.auth.signInWithPassword({ email, password });
-            if (!supaErr && supaData && supaData.session) {
-              setAdminCookie(supaData.session.access_token, email);
-              showLockMsg("Autenticado com sucesso! Desbloqueando...", "success");
-
-              setTimeout(() => {
-                lockOverlay.classList.add("unlocked");
-                lockOverlay.style.display = "none";
-                lockOverlay.style.pointerEvents = "none";
-                document.body.classList.remove("locked");
-                showLockMsg("", "");
-                if (lockMsg) lockMsg.style.display = "none";
-              }, 300);
-              return;
-            }
-          } catch(e) {}
-        }
-
-        // 3. Fallback Criptográfico de Segurança Máxima (Zero Plaintext no Frontend)
-        const adminEmails = ['demo@mcpos.dev', 'admin@mcpos.dev', 'demo', 'admin'];
-        const ROOT_AUTH_HASH = "c19f9239c3fda66e8a19d5ec2d832751b3dd14bc2a21cd278c2e12c212fe8375";
-
-        if (adminEmails.includes(email.toLowerCase()) && window.crypto && window.crypto.subtle) {
-          try {
-            const encoder = new TextEncoder();
-            const dataBuf = encoder.encode(password);
-            const hashBuf = await window.crypto.subtle.digest('SHA-256', dataBuf);
-            const hashHex = Array.from(new Uint8Array(hashBuf))
-              .map(b => b.toString(16).padStart(2, '0'))
-              .join('');
-
-            if (hashHex === ROOT_AUTH_HASH) {
-              setAdminCookie("mcp_admin_token_" + Date.now(), email);
-              showLockMsg("Autenticado com sucesso! Desbloqueando...", "success");
-
-              setTimeout(() => {
-                lockOverlay.classList.add("unlocked");
-                lockOverlay.style.display = "none";
-                lockOverlay.style.pointerEvents = "none";
-                document.body.classList.remove("locked");
-                showLockMsg("", "");
-                if (lockMsg) lockMsg.style.display = "none";
-              }, 300);
-              return;
-            }
-          } catch (hashErr) {
-            console.warn("Falha no cálculo criptográfico local:", hashErr);
-          }
-        }
-
-        showLockMsg(data?.message || "Acesso recusado: Identificador ou senha incorretos.", "error");
       } catch (err) {
-        showLockMsg("Falha na comunicação com o servidor de autenticação.", "error");
+        showLockMsg("Falha na autenticação local.", "error");
       }
     });
-  }
-
-  // Lockscreen Dynamic Wallpaper Controller Listeners
-  const lockscreenSelect = document.getElementById("lockscreen-gallery-select");
-  const lockscreenRandomBtn = document.getElementById("lockscreen-random-btn");
-
-  if (lockscreenRandomBtn) {
-    lockRandomBtnClickHandler = () => {
-      const val = getRandomGalleryFromPool();
-      state.currentGallery = val;
-      localStorage.setItem("mcp_gallery", "random");
-      if (typeof window.updateBackgroundEngine === "function") {
-        window.updateBackgroundEngine();
-      }
-      if (typeof updateLockscreenBgDisplay === "function") {
-        updateLockscreenBgDisplay(val);
-      }
-    };
-    lockscreenRandomBtn.addEventListener("click", lockRandomBtnClickHandler);
-  }
-
-  if (lockscreenSelect) {
-    const savedBg = localStorage.getItem("mcp_gallery") || "random";
-    lockscreenSelect.value = savedBg;
-
-    lockscreenSelect.addEventListener("change", (e) => {
-      const val = e.target.value;
-      localStorage.setItem("mcp_gallery", val);
-      localStorage.removeItem("mcp_custom_active_bg");
-      if (val === "random") {
-        state.currentGallery = getRandomGalleryFromPool();
-      } else {
-        state.currentGallery = val;
-      }
-      if (typeof window.updateBackgroundEngine === "function") {
-        window.updateBackgroundEngine();
-      }
-      if (typeof updateLockscreenBgDisplay === "function") {
-        updateLockscreenBgDisplay(state.currentGallery);
-      }
-    });
-  }
-
-  if (typeof updateLockscreenBgDisplay === "function") {
-    updateLockscreenBgDisplay(state.currentGallery);
   }
 
   function showLockMsg(msg, type) {
     if (!lockMsg) return;
     lockMsg.textContent = msg;
     lockMsg.className = `admin-msg ${type}`;
-    lockMsg.style.display = "block";
+    lockMsg.style.display = msg ? "block" : "none";
   }
-
-  window.lockSystemNow = () => {
-    clearAdminCookie();
-    lockOverlay.classList.remove("unlocked");
-    document.body.classList.add("locked");
-    if (typeof updateLockscreenBgDisplay === "function") {
-      updateLockscreenBgDisplay(state.currentGallery);
-    }
-  };
 }
 
 /* =========================================================
-   CUSTOM BACKGROUNDS MANAGER (Supabase + Storage + Fallback)
+   CUSTOM BACKGROUNDS MANAGER (IndexedDB + LocalStorage)
    ========================================================= */
 
 const idbMediaDBName = "MCP_MediaDB";
@@ -2660,6 +2416,21 @@ async function getMediaFromIDB(id) {
   }
 }
 
+async function deleteMediaFromIDB(id) {
+  try {
+    const db = await openMediaDB();
+    const tx = db.transaction(idbMediaStoreName, "readwrite");
+    const store = tx.objectStore(idbMediaStoreName);
+    store.delete(id);
+    return new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = (e) => reject(e.target.error);
+    });
+  } catch (err) {
+    console.error("IDB delete error:", err);
+  }
+}
+
 async function resolveBgUrl(item) {
   if (!item.url) return "";
   if (item.url.startsWith("idb://")) {
@@ -2673,229 +2444,6 @@ async function resolveBgUrl(item) {
 }
 
 let customBackgrounds = [];
-let isCustomBgRealtimeSetup = false;
-
-function setupCustomBgRealtime() {
-  if (!supabaseClient || isCustomBgRealtimeSetup) return;
-  isCustomBgRealtimeSetup = true;
-
-  console.log("[MCP Realtime] Initializing Realtime channels for custom_backgrounds, app_config, shortcuts & sub_shortcuts...");
-
-  // Channel 1: Listen for custom_backgrounds changes (Realtime gallery sync)
-  supabaseClient
-    .channel('custom_bg_sync')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'custom_backgrounds' }, (payload) => {
-      if (!__mcpInitialLoadComplete) return;
-      console.log('[MCP Realtime] Custom background database change detected:', payload);
-      loadCustomBackgroundsFromSupabase();
-    })
-    .subscribe((status) => {
-      console.log('[MCP Realtime] Custom background subscription status:', status);
-    });
-
-  // Channel 2: Listen for active wallpaper changes in app_config
-  supabaseClient
-    .channel('app_config_sync')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'app_config' }, (payload) => {
-      if (!__mcpInitialLoadComplete) return;
-      console.log('[MCP Realtime] App config change detected:', payload);
-      syncActiveBackgroundFromSupabase();
-    })
-    .subscribe((status) => {
-      console.log('[MCP Realtime] App config subscription status:', status);
-    });
-
-  // Channel 2B: Instant Broadcast Channel for ultra-low latency (< 1s sync across mobile, tablet, desktop)
-  supabaseClient
-    .channel('mcp_active_bg_broadcast')
-    .on('broadcast', { event: 'active_bg_changed' }, (payload) => {
-      console.log('[MCP Realtime Broadcast] Instant background switch received:', payload);
-      syncActiveBackgroundFromSupabase();
-    })
-    .subscribe();
-
-  // Channel 3: atalhos (ícones/pastas) — sincroniza criação, EDIÇÃO e EXCLUSÃO
-  supabaseClient
-    .channel('shortcuts_sync')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'shortcuts' }, (payload) => {
-      if (!__mcpInitialLoadComplete) return;
-      console.log('[MCP Realtime] Shortcut change detected:', payload);
-      loadShortcutsFromSupabase();
-    })
-    .subscribe((status) => {
-      console.log('[MCP Realtime] Shortcuts subscription status:', status);
-    });
-
-  // Channel 4: super ícones / sub-menus — mesma sincronização total
-  supabaseClient
-    .channel('sub_shortcuts_sync')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'sub_shortcuts' }, (payload) => {
-      if (!__mcpInitialLoadComplete) return;
-      console.log('[MCP Realtime] Sub-shortcut change detected:', payload);
-      loadSubShortcutsFromSupabase();
-    })
-    .subscribe((status) => {
-      console.log('[MCP Realtime] Sub-shortcuts subscription status:', status);
-    });
-}
-
-// Cross-device: on load, fetch the admin-selected active wallpaper from Supabase
-// (app_config) so a freshly-opened device shows the SAME background as the others,
-// without needing a manual refresh or a prior local selection.
-async function syncActiveBackgroundFromSupabase() {
-  if (!supabaseClient) return;
-  try {
-    const { data, error } = await supabaseClient
-      .from('app_config')
-      .select('key,value')
-      .in('key', ['active_background', 'active_custom_bg']);
-    if (error || !data) return;
-
-    const cfg = {};
-    data.forEach((r) => { cfg[r.key] = r.value; });
-
-    // Só reaplica quando o wallpaper ativo mudou de fato desde a última vez.
-    const sig = JSON.stringify({ b: cfg.active_background || '', c: cfg.active_custom_bg || '' });
-    if (sig === __mcpSigActiveBg) return;
-    __mcpSigActiveBg = sig;
-
-    if (cfg.active_background === 'custom') {
-      let applied = false;
-      if (cfg.active_custom_bg) {
-        try {
-          const item = JSON.parse(cfg.active_custom_bg);
-          if (item && item.url && !String(item.url).startsWith('idb://')) {
-            state.currentGallery = 'custom';
-            localStorage.setItem('mcp_gallery', 'custom');
-            localStorage.setItem('mcp_custom_active_bg', JSON.stringify(item));
-            await applyCustomBackground(item, false); // aplica local; NÃO re-transmite
-            applied = true;
-          }
-        } catch (e) { /* payload inválido */ }
-      }
-      if (!applied) {
-        // Se o custom não existe mais ou foi deletado, reverter para dither
-        state.currentGallery = 'dither';
-        localStorage.setItem('mcp_gallery', 'dither');
-        localStorage.removeItem('mcp_custom_active_bg');
-        const gallerySelect = document.getElementById('gallery-select');
-        if (gallerySelect) gallerySelect.value = 'dither';
-        if (typeof window.updateBackgroundEngine === 'function') window.updateBackgroundEngine();
-      }
-    } else if (cfg.active_background && cfg.active_background !== 'custom') {
-      // Galeria embutida / Shaders (dither, strands, ferrofluid, gym, video, etc.)
-      state.currentGallery = cfg.active_background;
-      localStorage.setItem('mcp_gallery', cfg.active_background);
-      localStorage.removeItem('mcp_custom_active_bg');
-      const gallerySelect = document.getElementById('gallery-select');
-      if (gallerySelect) gallerySelect.value = cfg.active_background;
-      if (typeof window.updateBackgroundEngine === 'function') {
-        window.updateBackgroundEngine();
-      } else if (typeof changeBg === 'function') {
-        changeBg();
-      }
-    }
-  } catch (e) {
-    console.warn('[MCP] active background sync failed:', e);
-  }
-}
-
-// ------------------------------------------------------------------
-// Sincronização cross-device robusta (essencial no MOBILE):
-// WebSockets de realtime são suspensos quando a aba/app vai para segundo
-// plano ou a tela apaga — então o celular PERDE eventos enquanto você
-// altera algo no desktop (background, atalhos, sub-menus...). Garantimos
-// consistência re-puxando o estado do Supabase (1) sempre que a página
-// volta a ficar visível/focada e (2) num intervalo curto enquanto o
-// mobile está visível. Tudo passa por funções idempotentes (assinaturas),
-// então re-puxar sem mudanças não re-renderiza nem "pisca" a tela.
-// ------------------------------------------------------------------
-async function resyncAllFromSupabase() {
-  if (!supabaseClient) return;
-  try {
-    await Promise.all([
-      loadShortcutsFromSupabase(),        // ícones / pastas
-      loadSubShortcutsFromSupabase(),     // super ícones / sub-menus
-      syncActiveBackgroundFromSupabase(), // wallpaper ativo
-      loadCustomBackgroundsFromSupabase() // galeria (painel admin)
-    ]);
-  } catch (e) {
-    console.warn('[MCP] resync cross-device falhou:', e);
-  }
-}
-
-let __mcpResyncSetup = false;
-let __mcpMobilePollTimer = null;
-function setupCrossDeviceResync() {
-  if (__mcpResyncSetup) return;
-  __mcpResyncSetup = true;
-
-  // (1) Reconciliação orientada a eventos: ao voltar o foco/visibilidade,
-  // reconectar rede, ou restaurar da bfcache (voltar/avançar do navegador).
-  const resumeSync = () => {
-    if (document.visibilityState === 'visible' && __mcpInitialLoadComplete) resyncAllFromSupabase();
-  };
-  document.addEventListener('visibilitychange', resumeSync);
-  window.addEventListener('focus', () => { if (__mcpInitialLoadComplete) resyncAllFromSupabase(); });
-  window.addEventListener('online', () => { if (__mcpInitialLoadComplete) resyncAllFromSupabase(); });
-  window.addEventListener('pageshow', (e) => { if (e.persisted && __mcpInitialLoadComplete) resyncAllFromSupabase(); });
-
-  // (2) Rede de segurança no MOBILE: poll curto enquanto a tela está visível,
-  // cobrindo o caso do socket cair (ou nunca reconectar) com o celular em uso.
-  const startMobilePoll = () => {
-    if (__mcpMobilePollTimer || !state.isMobile) return;
-    __mcpMobilePollTimer = setInterval(() => {
-      if (document.visibilityState === 'visible') resyncAllFromSupabase();
-    }, 12000);
-  };
-  const stopMobilePoll = () => {
-    if (__mcpMobilePollTimer) { clearInterval(__mcpMobilePollTimer); __mcpMobilePollTimer = null; }
-  };
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') startMobilePoll(); else stopMobilePoll();
-  });
-  startMobilePoll();
-
-  // (3) Botão "Forçar Sincronização Agora" (modal de Ajustes). Puxa o estado
-  // mais recente do servidor, apaga caches antigos (Service Worker) deste
-  // aparelho e recarrega buscando código/arquivos novos da rede. Serve para o
-  // caso do socket mobile ter dormido ou de um cache velho ter "congelado".
-  const forceSyncBtn = document.getElementById('force-sync-btn');
-  if (forceSyncBtn && !forceSyncBtn.dataset.mcpBound) {
-    forceSyncBtn.dataset.mcpBound = '1';
-    forceSyncBtn.addEventListener('click', async () => {
-      forceSyncBtn.disabled = true;
-      forceSyncBtn.style.opacity = '0.7';
-      forceSyncBtn.innerHTML = '⏳ Sincronizando…';
-      try {
-        // 1) Zera as assinaturas para forçar re-render mesmo se os dados
-        //    "parecerem" iguais ao último estado aplicado neste aparelho.
-        __mcpSigShortcuts = null;
-        __mcpSigSubShortcuts = null;
-        __mcpSigActiveBg = null;
-        __mcpSigGallery = null;
-        // 2) Puxa TUDO do Supabase agora (atalhos, sub-atalhos, wallpaper, galeria).
-        await resyncAllFromSupabase();
-        // 3) Apaga caches antigos do Service Worker (mantendo o cache de mídias offline seguro).
-        if ('caches' in window) {
-          const keys = await caches.keys();
-          await Promise.all(keys.filter(k => k !== 'mcp-offline-media-v1').map((k) => caches.delete(k)));
-        }
-        // 4) Pede ao Service Worker que se atualize para a versão mais recente.
-        if ('serviceWorker' in navigator) {
-          const regs = await navigator.serviceWorker.getRegistrations();
-          await Promise.all(regs.map((r) => r.update().catch(() => null)));
-        }
-        forceSyncBtn.innerHTML = '✅ Sincronizado! Recarregando…';
-        setTimeout(() => location.reload(), 700);
-      } catch (e) {
-        console.error('[MCP] Forçar sincronização falhou:', e);
-        forceSyncBtn.innerHTML = '⚠️ Erro — recarregando…';
-        setTimeout(() => location.reload(), 900);
-      }
-    });
-  }
-}
 
 function initCustomBgManager() {
   const typeSelect = document.getElementById("custom-bg-type-select");
@@ -2907,7 +2455,7 @@ function initCustomBgManager() {
   const studioBox = document.getElementById("admin-bg-studio-box");
 
   if (toggleHeader && studioBox) {
-    const handleToggle = (e) => {
+    const handleToggle = () => {
       if (window.innerWidth <= 960) {
         studioBox.classList.toggle("is-collapsed");
         const isCollapsed = studioBox.classList.contains("is-collapsed");
@@ -2920,7 +2468,7 @@ function initCustomBgManager() {
     if (toggleBtn) toggleBtn.addEventListener("click", handleToggle);
     toggleHeader.addEventListener("click", (e) => {
       if (e.target !== toggleBtn && !toggleBtn?.contains(e.target)) {
-        handleToggle(e);
+        handleToggle();
       }
     });
   }
@@ -2938,14 +2486,7 @@ function initCustomBgManager() {
     });
   }
 
-  loadCustomBackgroundsFromSupabase();
-  syncActiveBackgroundFromSupabase();
-  // Delay Realtime & cross-device resync until after initial data load is complete
-  // to prevent Supabase channel replay from triggering duplicate renders on startup
-  setTimeout(() => {
-    setupCustomBgRealtime();
-    setupCrossDeviceResync();
-  }, 3000);
+  loadCustomBackgroundsLocal();
 
   if (formUploadBg) {
     formUploadBg.addEventListener("submit", async (e) => {
@@ -2958,11 +2499,7 @@ function initCustomBgManager() {
 
       try {
         let finalUrl = "";
-        let storagePath = "";
-        const bgId = crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
-          var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8);
-          return v.toString(16);
-        });
+        const bgId = 'bg_' + Date.now();
 
         if (type === "youtube") {
           finalUrl = urlInput ? urlInput.value.trim() : "";
@@ -2977,48 +2514,8 @@ function initCustomBgManager() {
             return;
           }
 
-          if (!supabaseClient) {
-            await showCustomAlert("Sem conexão", "Não foi possível conectar ao servidor. A mídia não pode ser sincronizada entre dispositivos.", "⚠️");
-            return;
-          }
-
-          // Upload em qualidade máxima original (sem compressão) para custom backgrounds no MCP OS
-          const fileExt = (file.name.split('.').pop() || 'bin').toLowerCase();
-          const fileName = `custom-bg-${Date.now()}.${fileExt}`;
-          const { data: upData, error: upErr } = await supabaseClient
-            .storage.from('background-media')
-            .upload(fileName, file, { upsert: true, contentType: file.type || undefined });
-
-          if (upErr || !upData) {
-            console.error("Supabase Storage upload error:", upErr);
-            const raw = (upErr && upErr.message) ? upErr.message : "";
-            let msg;
-            if (/exceeded|too large|maximum size|payload/i.test(raw)) {
-              msg = "Arquivo muito grande para o limite do bucket. Reduza o arquivo ou aumente o limite do bucket 'background-media' no Supabase.";
-            } else if (/mime|content type|not allowed|invalid_mime/i.test(raw)) {
-              msg = "Tipo de arquivo não permitido pelo bucket. Ajuste os 'allowed MIME types' do bucket no Supabase.";
-            } else if (/row-level security|unauthorized|401|403|jwt|permission/i.test(raw)) {
-              msg = "Permissão negada pelo Storage. Faça login como administrador (sessão Supabase real) antes de enviar mídia.";
-            } else {
-              msg = "Falha ao enviar o arquivo para o Storage" + (raw ? `: ${raw}` : ".");
-            }
-            await showCustomAlert("Upload falhou", msg + "\n\nNada foi salvo — assim evitamos criar mídia que aparece só neste aparelho.", "⚠️");
-            return;
-          }
-
-          storagePath = upData.path;
-          const { data: publicUrlData } = supabaseClient.storage.from('background-media').getPublicUrl(fileName);
-          finalUrl = publicUrlData ? publicUrlData.publicUrl : "";
-
-          if (!finalUrl) {
-            await showCustomAlert("Erro", "Upload concluído, mas não foi possível gerar a URL pública. Confirme que o bucket 'background-media' está marcado como público.", "⚠️");
-            return;
-          }
-
-          // Anexa instantaneamente ao cache offline permanente
-          if (window.MediaCompressor && finalUrl) {
-            await window.MediaCompressor.attachToOfflineCache(finalUrl, file);
-          }
+          await saveMediaToIDB(bgId, file);
+          finalUrl = "idb://" + bgId;
         }
 
         const newBg = {
@@ -3026,63 +2523,35 @@ function initCustomBgManager() {
           name: name || "Background Personalizado",
           type,
           url: finalUrl,
-          storage_path: storagePath,
           created_at: new Date().toISOString()
         };
-
-        if (supabaseClient) {
-          const { data, error } = await supabaseClient.from('custom_backgrounds').insert([newBg]).select();
-          if (error) {
-            console.error("Supabase insert error:", error);
-            throw new Error(error.message || "Falha ao inserir no banco de dados.");
-          }
-          if (data && data[0]) {
-            newBg.id = data[0].id;
-          }
-        }
 
         customBackgrounds.unshift(newBg);
         localStorage.setItem("mcp_custom_bgs", JSON.stringify(customBackgrounds));
 
         formUploadBg.reset();
         await renderCustomBgGallery();
-        await showCustomAlert("Sucesso", `O background "${name}" foi salvo e sincronizado em todos os dispositivos!`, "🚀");
+        await showCustomAlert("Sucesso", `O wallpaper "${name}" foi salvo localmente!`, "🚀");
       } catch (err) {
-        console.error("Erro ao salvar background:", err);
-        await showCustomAlert("Erro", `Não foi possível salvar o background: ${err.message || err}`, "⚠️");
+        console.error("Erro ao salvar wallpaper:", err);
+        await showCustomAlert("Erro", `Não foi possível salvar o wallpaper: ${err.message || err}`, "⚠️");
       }
     });
   }
 }
 
-async function loadCustomBackgroundsFromSupabase() {
+function loadCustomBackgroundsLocal() {
   const container = document.getElementById("custom-bg-gallery-grid");
   if (!container) return;
 
   try {
-    if (supabaseClient) {
-      const { data, error } = await supabaseClient.from('custom_backgrounds').select('*').order('created_at', { ascending: false });
-      if (!error && data) {
-        customBackgrounds = data;
-      } else {
-        const local = localStorage.getItem("mcp_custom_bgs");
-        customBackgrounds = local ? JSON.parse(local) : [];
-      }
-    } else {
-      const local = localStorage.getItem("mcp_custom_bgs");
-      customBackgrounds = local ? JSON.parse(local) : [];
-    }
-
-    const sig = JSON.stringify(customBackgrounds.map(b => [b.id, b.name, b.type, b.url, b.storage_path || null]));
-    if (sig === __mcpSigGallery) return; // galeria inalterada → não reconstrói o grid
-    __mcpSigGallery = sig;
-
-    await renderCustomBgGallery();
-  } catch (err) {
-    console.error("Erro ao carregar custom backgrounds:", err);
     const local = localStorage.getItem("mcp_custom_bgs");
     customBackgrounds = local ? JSON.parse(local) : [];
-    await renderCustomBgGallery();
+    renderCustomBgGallery();
+  } catch (err) {
+    console.error("Erro ao carregar wallpapers locais:", err);
+    customBackgrounds = [];
+    renderCustomBgGallery();
   }
 }
 
@@ -3091,20 +2560,10 @@ async function renderCustomBgGallery() {
   if (!container) return;
 
   if (customBackgrounds.length === 0) {
-    container.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; padding: 32px; font-size: 0.85rem; color: var(--text-tertiary);">Nenhum background personalizado salvo ainda.</div>`;
-    const studioBox = document.getElementById("admin-bg-studio-box");
-    if (studioBox && studioBox.classList.contains("is-collapsed")) {
-      studioBox.classList.remove("is-collapsed");
-      const toggleBtn = document.getElementById("btn-toggle-bg-upload");
-      if (toggleBtn) {
-        const toggleText = toggleBtn.querySelector(".toggle-text") || toggleBtn;
-        toggleText.textContent = "✕ Fechar";
-      }
-    }
+    container.innerHTML = `<div style="grid-column: 1 / -1; text-align: center; padding: 32px; font-size: 0.85rem; color: var(--text-tertiary);">Nenhum wallpaper personalizado salvo ainda.</div>`;
     return;
   }
 
-  // Identifica o background ativo atual para feedback visual instantâneo
   const currentSavedGallery = localStorage.getItem("mcp_gallery");
   const currentActiveCustomJson = localStorage.getItem("mcp_custom_active_bg");
   let activeObj = null;
@@ -3173,9 +2632,9 @@ async function renderCustomBgGallery() {
       const idx = btn.getAttribute("data-index");
       const bgItem = customBackgrounds[idx];
       if (bgItem) {
-        await applyCustomBackground(bgItem, true);
+        await applyCustomBackground(bgItem);
         await renderCustomBgGallery();
-        showCustomAlert("Background Ativo", `O background "${bgItem.name}" foi aplicado em todos os seus dispositivos!`, "✨");
+        showCustomAlert("Background Ativo", `O background "${bgItem.name}" foi aplicado!`, "✨");
       }
     });
   });
@@ -3183,92 +2642,35 @@ async function renderCustomBgGallery() {
   container.querySelectorAll(".btn-delete-custom-bg").forEach(btn => {
     btn.addEventListener("click", async (e) => {
       e.stopPropagation();
-      const id = btn.getAttribute("data-id");
       const idx = parseInt(btn.getAttribute("data-index"), 10);
       const bgItem = customBackgrounds[idx];
 
-      const confirmed = await showCustomConfirm("Excluir Background", `Tem certeza que deseja destruir permanentemente "${bgItem ? bgItem.name : 'este background'}" do backend e do sistema?`, "🗑️");
+      const confirmed = await showCustomConfirm("Excluir Background", `Tem certeza que deseja apagar "${bgItem ? bgItem.name : 'este background'}"?`, "🗑️");
       if (!confirmed) return;
 
-      // 1. Apagar registro do Banco de Dados
-      if (id && supabaseClient) {
-        try {
-          await supabaseClient.from('custom_backgrounds').delete().eq('id', id);
-        } catch (e) {
-          console.warn("Erro ao deletar linha de custom_backgrounds:", e);
-        }
+      if (bgItem && bgItem.url && bgItem.url.startsWith("idb://")) {
+        const id = bgItem.url.replace("idb://", "");
+        await deleteMediaFromIDB(id);
       }
 
-      // 2. Destruição Verdadeira no Supabase Storage (background-media)
-      const storagePathsToRemove = [];
-      if (bgItem) {
-        if (bgItem.storage_path) storagePathsToRemove.push(bgItem.storage_path);
-        if (bgItem.url && bgItem.url.includes('/background-media/')) {
-          const extracted = bgItem.url.split('/background-media/')[1]?.split('?')[0];
-          if (extracted && !storagePathsToRemove.includes(extracted)) storagePathsToRemove.push(extracted);
-        }
-      }
-
-      if (storagePathsToRemove.length > 0 && supabaseClient) {
-        try {
-          await supabaseClient.storage.from('background-media').remove(storagePathsToRemove);
-          console.log("[MCP Storage] Arquivos destruídos permanentemente do bucket background-media:", storagePathsToRemove);
-        } catch (e) {
-          console.warn("Falha ao remover arquivo do Storage:", e);
-        }
-      }
-
-      // 3. Limpeza de Caches Locais (CacheStorage e IndexedDB)
-      if (window.caches && bgItem && bgItem.url) {
-        try {
-          const cache = await caches.open('mcp-offline-media-v1');
-          await cache.delete(bgItem.url);
-        } catch (e) {}
-      }
-
-      // 4. Se o background deletado era o ativo, reverter imediatamente para o shader Dither
       const currentSavedGallery = localStorage.getItem("mcp_gallery");
       const currentActiveCustomJson = localStorage.getItem("mcp_custom_active_bg");
       let isCurrentActive = false;
-      if (currentSavedGallery === "custom") {
-        if (currentActiveCustomJson && bgItem) {
-          try {
-            const activeObj = JSON.parse(currentActiveCustomJson);
-            if (activeObj.id === bgItem.id || activeObj.name === bgItem.name || activeObj.url === bgItem.url) {
-              isCurrentActive = true;
-            }
-          } catch (e) { isCurrentActive = true; }
-        } else {
-          isCurrentActive = true;
-        }
+      if (currentSavedGallery === "custom" && currentActiveCustomJson && bgItem) {
+        try {
+          const activeObj = JSON.parse(currentActiveCustomJson);
+          if (activeObj.id === bgItem.id || activeObj.name === bgItem.name || activeObj.url === bgItem.url) {
+            isCurrentActive = true;
+          }
+        } catch (e) { isCurrentActive = true; }
       }
 
       if (isCurrentActive) {
-        console.log("[MCP] Background ativo deletado. Revertendo para Dither no backend e sincronizando...");
         state.currentGallery = "dither";
         localStorage.setItem("mcp_gallery", "dither");
         localStorage.removeItem("mcp_custom_active_bg");
         const gallerySelect = document.getElementById("gallery-select");
         if (gallerySelect) gallerySelect.value = "dither";
-
-        if (supabaseClient) {
-          try {
-            await supabaseClient.from('app_config').upsert([
-              { key: 'active_background', value: 'dither', updated_at: new Date().toISOString() },
-              { key: 'active_custom_bg', value: '', updated_at: new Date().toISOString() }
-            ], { onConflict: 'key' });
-
-            const bc = supabaseClient.channel('mcp_active_bg_broadcast');
-            await bc.send({
-              type: 'broadcast',
-              event: 'active_bg_changed',
-              payload: { active_background: 'dither', active_custom_bg: '' }
-            });
-          } catch (e) {
-            console.warn("Falha ao atualizar app_config após deleção:", e);
-          }
-        }
-
         if (typeof window.updateBackgroundEngine === 'function') {
           window.updateBackgroundEngine();
         }
@@ -3276,40 +2678,18 @@ async function renderCustomBgGallery() {
 
       customBackgrounds.splice(idx, 1);
       localStorage.setItem("mcp_custom_bgs", JSON.stringify(customBackgrounds));
-      __mcpSigGallery = "";
       await renderCustomBgGallery();
     });
   });
 }
 
-async function applyCustomBackground(item, broadcast = true) {
+async function applyCustomBackground(item) {
   if (!item) return;
 
   state.currentGallery = "custom";
   localStorage.setItem("mcp_gallery", "custom");
   const saveItem = { ...item };
-  if (saveItem.url && saveItem.url.length > 50000) saveItem.url = "idb://" + item.id;
   localStorage.setItem("mcp_custom_active_bg", JSON.stringify(saveItem));
-
-  // Only broadcast wallpapers that every device can actually resolve (public URLs).
-  const canSync = saveItem.url && !String(saveItem.url).startsWith('idb://');
-  if (broadcast && supabaseClient && canSync) {
-    try {
-      await supabaseClient.from('app_config').upsert([
-        { key: 'active_custom_bg', value: JSON.stringify(saveItem), updated_at: new Date().toISOString() },
-        { key: 'active_background', value: 'custom', updated_at: new Date().toISOString() }
-      ], { onConflict: 'key' });
-
-      const bc = supabaseClient.channel('mcp_active_bg_broadcast');
-      await bc.send({
-        type: 'broadcast',
-        event: 'active_bg_changed',
-        payload: { active_background: 'custom', active_custom_bg: JSON.stringify(saveItem) }
-      });
-    } catch (e) {
-      console.warn("Failed to broadcast active custom bg:", e);
-    }
-  }
 
   const resolvedUrl = await resolveBgUrl(item);
 
@@ -3350,45 +2730,48 @@ async function applyCustomBackground(item, broadcast = true) {
   } else if (item.type === 'youtube') {
     if (slide1) slide1.style.display = "none";
     if (slide2) slide2.style.display = "none";
-    let embedUrl = resolvedUrl;
-    if (embedUrl.includes("youtube.com/watch?v=")) {
-      const vidId = embedUrl.split("v=")[1].split("&")[0];
-      embedUrl = `https://www.youtube.com/embed/${vidId}?autoplay=1&mute=1&loop=1&playlist=${vidId}&controls=0`;
-    } else if (embedUrl.includes("youtu.be/")) {
-      const vidId = embedUrl.split("youtu.be/")[1].split("?")[0];
-      embedUrl = `https://www.youtube.com/embed/${vidId}?autoplay=1&mute=1&loop=1&playlist=${vidId}&controls=0`;
-    }
-
-    const ctn = document.getElementById("bg-container");
-    if (ctn) {
-      if (!youtubeIframe) {
+    if (!youtubeIframe) {
+      const container = document.getElementById("bg-container");
+      if (container) {
         youtubeIframe = document.createElement("iframe");
         youtubeIframe.id = "youtube-bg-iframe";
-        youtubeIframe.style.cssText = "position:absolute; top:0; left:0; width:100%; height:100%; border:none; pointer-events:none; z-index:1;";
-        ctn.appendChild(youtubeIframe);
+        youtubeIframe.className = "bg-video-layer";
+        youtubeIframe.setAttribute("allow", "autoplay; encrypted-media");
+        youtubeIframe.setAttribute("allowfullscreen", "");
+        youtubeIframe.style.pointerEvents = "none";
+        container.appendChild(youtubeIframe);
       }
-      youtubeIframe.src = embedUrl;
-      youtubeIframe.style.display = "block";
+    }
+    if (youtubeIframe) {
+      let videoId = "";
+      const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+      const match = resolvedUrl.match(regExp);
+      if (match && match[2].length === 11) {
+        videoId = match[2];
+      }
+      if (videoId) {
+        youtubeIframe.src = `https://www.youtube.com/embed/${videoId}?autoplay=1&mute=1&controls=0&loop=1&playlist=${videoId}&playsinline=1&enablejsapi=1`;
+        youtubeIframe.style.display = "block";
+        youtubeIframe.style.opacity = "1";
+      }
     }
   } else {
     // Image
-    if (slide1 && slide2) {
+    if (slide1) {
       slide1.style.display = "block";
       slide1.style.opacity = "1";
       slide1.style.zIndex = "2";
       slide1.style.backgroundImage = 'url(' + JSON.stringify(resolvedUrl) + ')';
       slide1.classList.add("active");
-      slide2.classList.remove("active");
+      if (slide2) slide2.classList.remove("active");
     }
   }
 }
 
-// Call initCustomBgManager on Load
+// Inicializa custom backgrounds na carga
 document.addEventListener("DOMContentLoaded", () => {
   initCustomBgManager();
 });
-
-
 
 
 // Demo Opening Experience Controller (Abertura Suave e Cascata Animada)

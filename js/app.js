@@ -3417,7 +3417,8 @@ function initDemoExperience() {
 
       setTimeout(() => {
         bootScreen.style.display = "none";
-      }, 900);
+        document.body.classList.remove("demo-entering");
+      }, 1000);
     }, 200);
   };
 

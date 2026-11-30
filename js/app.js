@@ -3413,12 +3413,12 @@ function initDemoExperience() {
 
     setTimeout(() => {
       bootScreen.classList.add("fade-out");
+      document.body.classList.remove("demo-ready");
       document.body.classList.add("assembled", "demo-entering");
 
       setTimeout(() => {
         bootScreen.style.display = "none";
-        document.body.classList.remove("demo-entering");
-      }, 1000);
+      }, 900);
     }, 200);
   };
 

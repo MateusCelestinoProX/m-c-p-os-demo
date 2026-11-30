@@ -3873,10 +3873,10 @@ html.is-authenticated #system-lock-overlay {
 /* =========================================================
    ANIMATED OS REVEAL (CASCADING ENTER ANIMATIONS)
    ========================================================= */
-body.demo-ready #desktop-window,
-body.demo-ready #bottom-os-dock,
-body.demo-ready #desktop-left-sidebar,
-body.demo-ready #desktop-right-content {
+body.demo-ready:not(.assembled) #desktop-window,
+body.demo-ready:not(.assembled) #bottom-os-dock,
+body.demo-ready:not(.assembled) #desktop-left-sidebar,
+body.demo-ready:not(.assembled) #desktop-right-content {
   opacity: 0;
 }
 

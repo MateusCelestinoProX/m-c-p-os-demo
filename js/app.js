@@ -1106,6 +1106,33 @@ function initSettings() {
       window.updateBackgroundEngine();
     });
   }
+
+  const forceSyncBtn = document.getElementById("force-sync-btn");
+  if (forceSyncBtn) {
+    forceSyncBtn.addEventListener("click", async () => {
+      const originalText = forceSyncBtn.innerHTML;
+      forceSyncBtn.disabled = true;
+      forceSyncBtn.innerHTML = "⏳ Sincronizando...";
+      try {
+        if ("caches" in window) {
+          const cacheKeys = await caches.keys();
+          await Promise.all(cacheKeys.map(k => caches.delete(k)));
+        }
+        if (typeof loadShortcutsLocal === "function") loadShortcutsLocal();
+        if (typeof loadSubShortcutsLocal === "function") loadSubShortcutsLocal();
+        if (typeof loadCustomBackgroundsLocal === "function") loadCustomBackgroundsLocal();
+        if (typeof renderAdminShortcutsList === "function") renderAdminShortcutsList();
+        if (typeof renderAdminSubshortcutsList === "function") renderAdminSubshortcutsList();
+        if (typeof window.updateBackgroundEngine === "function") window.updateBackgroundEngine();
+        await showCustomAlert("Sincronização Concluída", "Cache limpo e dados locais (atalhos, sub-atalhos e wallpapers) sincronizados com sucesso!", "🔄");
+      } catch (err) {
+        await showCustomAlert("Erro na Sincronização", `Não foi possível sincronizar: ${err.message || err}`, "⚠️");
+      } finally {
+        forceSyncBtn.disabled = false;
+        forceSyncBtn.innerHTML = originalText;
+      }
+    });
+  }
 }
 
 // 11. Sete Lagoas Weather API
@@ -1669,17 +1696,46 @@ function saveStoredCustomShortcuts(items) {
   }
 }
 
+function getDeletedShortcutIds() {
+  try {
+    const raw = localStorage.getItem("mcp_deleted_shortcuts");
+    return raw ? JSON.parse(raw) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveDeletedShortcutIds(ids) {
+  try {
+    localStorage.setItem("mcp_deleted_shortcuts", JSON.stringify(ids));
+  } catch (e) {
+    console.error("Erro ao salvar exclusões locais:", e);
+  }
+}
+
 function loadShortcutsLocal() {
   try {
+    const deletedIds = new Set(getDeletedShortcutIds());
+
+    Object.keys(FOLDERS).forEach(folderKey => {
+      const folder = FOLDERS[folderKey];
+      if (!folder || !Array.isArray(folder.items)) return;
+      folder.items.forEach((item, idx) => {
+        if (!item.id) item.id = `default_${folderKey}_${idx}`;
+      });
+      folder.items = folder.items.filter(item => !deletedIds.has(item.id));
+    });
+
     const customItems = getStoredCustomShortcuts();
     if (Array.isArray(customItems) && customItems.length > 0) {
       customItems.forEach(item => {
-        if (item && item.folder && FOLDERS[item.folder]) {
-          const exists = FOLDERS[item.folder].items.some(i => i.id === item.id || (i.name === item.name && i.url === item.url));
-          if (!exists) {
-            FOLDERS[item.folder].items.push(item);
+        if (!item || !item.folder || !FOLDERS[item.folder] || deletedIds.has(item.id)) return;
+        Object.keys(FOLDERS).forEach(fKey => {
+          if (FOLDERS[fKey] && FOLDERS[fKey].items) {
+            FOLDERS[fKey].items = FOLDERS[fKey].items.filter(i => i.id !== item.id);
           }
-        }
+        });
+        FOLDERS[item.folder].items.push(item);
       });
     }
     if (typeof renderActiveFolder === 'function') {
@@ -1868,6 +1924,10 @@ function initAdminPanel() {
           editingShortcutId = null;
           const submitBtn = formAddShortcut.querySelector("button[type='submit'] span");
           if (submitBtn) submitBtn.textContent = "➕ Adicionar Atalho";
+          const formTitle = document.getElementById("shortcut-form-title");
+          if (formTitle) formTitle.textContent = "Criar Novo Atalho";
+          const cancelBtn = document.getElementById("btn-cancel-edit-shortcut");
+          if (cancelBtn) cancelBtn.style.display = "none";
           await showCustomAlert("Atalho Atualizado", `O atalho "${name}" foi atualizado com sucesso!`, "✨");
         } else {
           // INSERT MODE
@@ -1925,6 +1985,10 @@ function initAdminPanel() {
           editingSubshortcutId = null;
           const submitBtn = formAddSubshortcut.querySelector("button[type='submit'] span");
           if (submitBtn) submitBtn.textContent = "⚡ Adicionar Sub-atalho";
+          const subTitle = document.getElementById("subshortcut-form-title");
+          if (subTitle) subTitle.textContent = "Criar Novo Sub-atalho";
+          const cancelSubBtn = document.getElementById("btn-cancel-edit-subshortcut");
+          if (cancelSubBtn) cancelSubBtn.style.display = "none";
           await showCustomAlert("Sub-atalho Atualizado", `O sub-atalho "${name}" foi atualizado com sucesso!`, "⚡");
         } else {
           // INSERT MODE
@@ -2022,6 +2086,19 @@ function initAdminPanel() {
     });
   }
 
+  // Shortcuts Apple Pill Selector
+  const shortcutsSegmentedBar = document.getElementById("shortcuts-segmented-bar");
+  if (shortcutsSegmentedBar) {
+    shortcutsSegmentedBar.addEventListener("click", (e) => {
+      const pill = e.target.closest(".apple-pill");
+      if (!pill) return;
+      shortcutsSegmentedBar.querySelectorAll(".apple-pill").forEach(p => p.classList.remove("active"));
+      pill.classList.add("active");
+      currentShortcutFolder = pill.getAttribute("data-folder");
+      renderAdminShortcutsList();
+    });
+  }
+
   // Sub-shortcuts Apple Pill Selector
   const subshortcutsSegmentedBar = document.getElementById("subshortcuts-segmented-bar");
   if (subshortcutsSegmentedBar) {
@@ -2085,6 +2162,13 @@ let currentSubshortcutParent = "google";
 function renderAdminShortcutsList() {
   const container = document.getElementById("admin-shortcuts-list");
   if (!container) return;
+
+  ["tools", "server", "discord", "proton", "social"].forEach(key => {
+    const badge = document.getElementById(`badge-count-${key}`);
+    if (badge) {
+      badge.textContent = (FOLDERS[key] && Array.isArray(FOLDERS[key].items)) ? FOLDERS[key].items.length : 0;
+    }
+  });
 
   container.innerHTML = "";
   const folderObj = FOLDERS[currentShortcutFolder];
@@ -2162,6 +2246,14 @@ function renderAdminShortcutsList() {
       let customList = getStoredCustomShortcuts();
       customList = customList.filter(i => (id ? i.id !== id : i.name !== name));
       saveStoredCustomShortcuts(customList);
+
+      if (id && id.startsWith("default_")) {
+        const deletedIds = getDeletedShortcutIds();
+        if (!deletedIds.includes(id)) {
+          deletedIds.push(id);
+          saveDeletedShortcutIds(deletedIds);
+        }
+      }
 
       renderAdminShortcutsList();
       renderActiveFolder();

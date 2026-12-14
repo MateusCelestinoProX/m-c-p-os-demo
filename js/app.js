@@ -758,8 +758,21 @@ function initBackground() {
     "topography", "balatro", "faultyterminal", "morphslider", "antigravity",
     "aurora", "letterglitch", "plasma", "liquidether", "orb",
     "prism", "prismaticburst", "lightning", "evileye",
-    "lighttunnel", "ancidsquares", "acidsquares", "moltenmetal"
+    "lighttunnel", "acidsquares", "moltenmetal"
   ];
+  function shuffleShaderQueue(list, lastPlayed = null) {
+    const arr = list.slice();
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    if (lastPlayed && arr.length > 1 && arr[0] === lastPlayed) {
+      const swapIdx = 1 + Math.floor(Math.random() * (arr.length - 1));
+      [arr[0], arr[swapIdx]] = [arr[swapIdx], arr[0]];
+    }
+    return arr;
+  }
+  let galaxyBitsQueue = shuffleShaderQueue(reactBitsList);
   let galaxyBitsIndex = 0;
   let galaxyBitsTimer = null;
 
@@ -877,14 +890,23 @@ function initBackground() {
       slide2.style.display = "none";
       if (webglContainer) webglContainer.style.display = "block";
 
+      galaxyBitsQueue = shuffleShaderQueue(reactBitsList);
+      galaxyBitsIndex = 0;
+
       const renderNextShader = () => {
+        if (state.currentGallery !== "galaxybits") return;
+        const shaderId = galaxyBitsQueue[galaxyBitsIndex];
+        galaxyBitsIndex++;
+        if (galaxyBitsIndex >= galaxyBitsQueue.length) {
+          galaxyBitsQueue = shuffleShaderQueue(reactBitsList, shaderId);
+          galaxyBitsIndex = 0;
+        }
         if (typeof window.renderWebGLBackground === "function") {
           try {
-            window.renderWebGLBackground(reactBitsList[galaxyBitsIndex]);
+            window.renderWebGLBackground(shaderId);
           } catch (err) {
             console.warn("WebGL shader render skipped:", err);
           }
-          galaxyBitsIndex = (galaxyBitsIndex + 1) % reactBitsList.length;
         }
       };
 

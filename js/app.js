@@ -291,12 +291,12 @@ function getRandomGalleryFromPool() {
 }
 
 const savedGallerySetting = localStorage.getItem("mcp_gallery");
-const initialGallery = (savedGallerySetting && savedGallerySetting !== "random") ? savedGallerySetting : getRandomGalleryFromPool();
+const initialGallery = (savedGallerySetting && savedGallerySetting !== "random") ? savedGallerySetting : "galaxybits";
 
 // State
 const state = {
   currentGallery: initialGallery,
-  speed: parseInt(localStorage.getItem("mcp_speed")) || 10000,
+  speed: parseInt(localStorage.getItem("mcp_speed")) || 3000,
   currentIndex: 0,
   isMobile: false,
   timerId: null,
@@ -821,16 +821,18 @@ function initBackground() {
     }
     if (selectEl) {
       const saved = localStorage.getItem("mcp_gallery");
-      selectEl.value = (saved === "random" || !saved) ? "random" : galleryKey;
+      selectEl.value = !saved ? "galaxybits" : (saved === "random" ? "random" : galleryKey);
     }
   }
 
   function changeBg() {
     const webglContainer = document.getElementById("bg-webgl-container");
     const savedSetting = localStorage.getItem("mcp_gallery");
-    const isRandomMode = !savedSetting || savedSetting === "random";
+    const isRandomMode = savedSetting === "random";
 
-    if (isRandomMode) {
+    if (!savedSetting) {
+      state.currentGallery = "galaxybits";
+    } else if (isRandomMode) {
       state.currentGallery = getRandomGalleryFromPool();
     }
 
@@ -875,10 +877,15 @@ function initBackground() {
       slide2.style.display = "none";
       if (webglContainer) webglContainer.style.display = "block";
 
-      if (typeof window.renderWebGLBackground === "function") {
-        window.renderWebGLBackground(reactBitsList[galaxyBitsIndex]);
-        galaxyBitsIndex = (galaxyBitsIndex + 1) % reactBitsList.length;
-      }
+      const renderNextShader = () => {
+        if (typeof window.renderWebGLBackground === "function") {
+          window.renderWebGLBackground(reactBitsList[galaxyBitsIndex]);
+          galaxyBitsIndex = (galaxyBitsIndex + 1) % reactBitsList.length;
+        }
+      };
+
+      renderNextShader();
+      galaxyBitsTimer = setInterval(renderNextShader, 3000);
       return;
     }
 
@@ -933,7 +940,9 @@ function initBackground() {
 
   function startInterval() {
     if (state.timerId) clearInterval(state.timerId);
-    state.timerId = setInterval(changeBg, state.speed);
+    if (state.currentGallery !== "galaxybits") {
+      state.timerId = setInterval(changeBg, state.speed);
+    }
   }
 
   startInterval();
@@ -1057,10 +1066,10 @@ function initSettings() {
   const randomizeBtn = document.getElementById("randomize-bg-btn");
 
   const currentSaved = localStorage.getItem("mcp_gallery");
-  selectGallery.value = currentSaved || "random";
+  selectGallery.value = currentSaved || "galaxybits";
 
-  const savedSpeedMs = parseInt(localStorage.getItem("mcp_speed")) || 10000;
-  const savedSpeedSec = Math.min(Math.max(Math.round(savedSpeedMs / 1000), 5), 200);
+  const savedSpeedMs = parseInt(localStorage.getItem("mcp_speed")) || 3000;
+  const savedSpeedSec = Math.min(Math.max(Math.round(savedSpeedMs / 1000), 3), 200);
   state.speed = savedSpeedSec * 1000;
 
   if (speedSlider) {

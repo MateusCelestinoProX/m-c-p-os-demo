@@ -879,13 +879,17 @@ function initBackground() {
 
       const renderNextShader = () => {
         if (typeof window.renderWebGLBackground === "function") {
-          window.renderWebGLBackground(reactBitsList[galaxyBitsIndex]);
+          try {
+            window.renderWebGLBackground(reactBitsList[galaxyBitsIndex]);
+          } catch (err) {
+            console.warn("WebGL shader render skipped:", err);
+          }
           galaxyBitsIndex = (galaxyBitsIndex + 1) % reactBitsList.length;
         }
       };
 
-      renderNextShader();
       galaxyBitsTimer = setInterval(renderNextShader, 3000);
+      renderNextShader();
       return;
     }
 

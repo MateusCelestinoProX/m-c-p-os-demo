@@ -2054,13 +2054,25 @@ function initAdminPanel() {
   const iconFileInput = document.getElementById("shortcut-icon-file");
   const iconPreview = document.getElementById("shortcut-icon-preview");
 
+const __setSafePreviewImg = (container, rawSrc, fallbackEmoji = '🔗') => {
+      if (!container) return;
+      container.textContent = '';
+      const clean = String(rawSrc || '').trim();
+      const allowed = /^(https?:\/\/|\/\/)|^data:image\/(?:png|jpeg|jpg|webp|gif|svg\+xml);base64,|^(?:assets|images|\.?\/)[^"'<>]+$/i.test(clean);
+      if (!allowed) { container.textContent = fallbackEmoji; return; }
+      const img = document.createElement('img');
+      img.alt = 'Preview';
+      img.src = clean;
+      img.onerror = () => { container.textContent = fallbackEmoji; };
+      container.appendChild(img);
+    };
   if (iconUrlInput && iconPreview) {
     iconUrlInput.addEventListener("input", () => {
       const val = iconUrlInput.value.trim();
       if (val) {
-        iconPreview.innerHTML = `<img src="${val}" alt="Preview" onerror="this.parentElement.innerHTML='🔗'">`;
+        __setSafePreviewImg(iconPreview, val, '🔗');
       } else {
-        iconPreview.innerHTML = `🔗`;
+        iconPreview.textContent = '🔗';
       }
     });
   }
@@ -2071,7 +2083,7 @@ function initAdminPanel() {
       if (file) {
         const reader = new FileReader();
         reader.onload = (e) => {
-          iconPreview.innerHTML = `<img src="${e.target.result}" alt="Preview">`;
+          __setSafePreviewImg(iconPreview, e.target.result, "🔗");
         };
         reader.readAsDataURL(file);
       }

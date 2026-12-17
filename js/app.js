@@ -404,7 +404,7 @@ function initClock() {
   }
 
   update();
-  setInterval(update, 1000);
+  setInterval(() => { if (document.hidden) return; update(); }, 1000);
 }
 
 // Calendar Widget
@@ -910,7 +910,7 @@ function initBackground() {
         }
       };
 
-      galaxyBitsTimer = setInterval(renderNextShader, 3000);
+      galaxyBitsTimer = setInterval(() => { if (document.hidden) return; renderNextShader(); }, 3000);
       renderNextShader();
       return;
     }
@@ -967,7 +967,7 @@ function initBackground() {
   function startInterval() {
     if (state.timerId) clearInterval(state.timerId);
     if (state.currentGallery !== "galaxybits") {
-      state.timerId = setInterval(changeBg, state.speed);
+      state.timerId = setInterval(() => { if (document.hidden) return; changeBg(); }, state.speed);
     }
   }
 
@@ -1397,7 +1397,7 @@ function initMotivationPopups() {
 
     if (mList.length > 0 && bgSlider) {
       bgSlider.style.backgroundImage = `url("${mList[0]}")`;
-      fastBgInterval = setInterval(() => {
+      fastBgInterval = setInterval(() => { if (document.hidden) return;
         bgIndex = (bgIndex + 1) % mList.length;
         bgSlider.style.backgroundImage = `url("${mList[bgIndex]}")`;
       }, 150); // Alta velocidade (150ms)
